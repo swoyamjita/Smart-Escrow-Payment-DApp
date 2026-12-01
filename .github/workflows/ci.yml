@@ -40,7 +40,7 @@ jobs:
         working-directory: frontend
         run: node scripts/sync-abi.mjs && git diff --exit-code src/abi/SmartEscrow.ts
       - name: Slither
-        uses: crytic/slither-action@v0.4.0
+        uses: crytic/slither-action@v0.4.2
         with:
           target: blockchain/
           slither-args: --filter-paths "node_modules|contracts/test" --exclude timestamp
