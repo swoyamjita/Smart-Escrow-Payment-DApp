@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# secrets / local config
+.env
+.env.*
+!.env.example
+
+# hardhat build output
+blockchain/artifacts/
+blockchain/cache/
+blockchain/typechain-types/
+blockchain/coverage/
+blockchain/coverage.json
+blockchain/ignition/deployments/chain-31337/
+
+# logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+
+# local deployment outputs (testnet/mainnet files should be committed)
+blockchain/deployments/localhost.json
+blockchain/deployments/hardhat.json

@@ -1,0 +1,65 @@
+# Local development stack: MongoDB + Hardhat chain + backend API + frontend (http://localhost:3000;
+# set FRONTEND_PORT=3100 if 3000 is taken).
+# Usage:  docker compose up --build
+#         docker compose --profile tools run --rm -T deploy   # deploy contracts to the local chain
+services:
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 10
+
+  chain:
+    build: ./blockchain
+    ports: ["8545:8545"]
+
+  deploy:
+    build: ./blockchain
+    profiles: ["tools"]
+    depends_on: [chain]
+    environment:
+      RPC_URL: http://chain:8545
+      MAX_ETH_PER_ESCROW: ${MAX_ETH_PER_ESCROW:-}
+      MAX_USDC_PER_ESCROW: ${MAX_USDC_PER_ESCROW:-}
+    command: ["npm", "run", "deploy:local"]
+    volumes: ["./blockchain/deployments:/app/deployments"]
+
+  backend:
+    build: ./backend
+    ports: ["5000:5000"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      chain: { condition: service_started }
+    volumes: ["./blockchain/deployments:/app/deployments:ro"]
+    environment:
+      MONGO_URI: mongodb://mongo:27017/escrow
+      PORT: "5000"
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-3000},http://127.0.0.1:${FRONTEND_PORT:-3000}
+      SIWE_DOMAIN: localhost:${FRONTEND_PORT:-3000},127.0.0.1:${FRONTEND_PORT:-3000}
+      INDEXER_ENABLED: "true"
+      RPC_URL: http://chain:8545
+      DEPLOYMENTS_FILE: /app/deployments/localhost.json
+      INDEXER_CONFIRMATIONS: "0"
+      INDEXER_POLL_MS: "2000"
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_LARGE_ESCROW_WEI: ${ALERT_LARGE_ESCROW_WEI:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://127.0.0.1:5000
+        VITE_CHAIN_ID: "31337"
+        VITE_RPC_URL: http://127.0.0.1:8545
+        # Dev-only buttons that use Hardhat's public test accounts. Never enable for a real network.
+        VITE_ENABLE_DEV_WALLET: "true"
+    ports: ["${FRONTEND_PORT:-3000}:3000"]
+    depends_on: [backend]
+
+volumes:
+  mongo-data:

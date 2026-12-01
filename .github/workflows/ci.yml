@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contracts (test, coverage, Slither)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blockchain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: blockchain/package-lock.json
+      - run: npm ci
+      - run: npx hardhat compile
+      - run: npx hardhat test
+        env:
+          INVARIANT_SEEDS: "1,2,3,4,5"
+          INVARIANT_STEPS: "200"
+      - name: Coverage (fails below 95% lines on SmartEscrow)
+        run: |
+          INVARIANT_STEPS=40 npx hardhat coverage
+          node -e "const c=require('./coverage/coverage-final.json');const f=Object.keys(c).find(k=>k.endsWith('SmartEscrow.sol'));const s=c[f].s;const hit=Object.values(s).filter(Boolean).length,tot=Object.keys(s).length;const pct=100*hit/tot;console.log('SmartEscrow statements',pct.toFixed(1)+'%');if(pct<95)process.exit(1)"
+      - name: Frontend ABI is in sync with the contract
+        working-directory: frontend
+        run: node scripts/sync-abi.mjs && git diff --exit-code src/abi/SmartEscrow.ts
+      - name: Slither
+        uses: crytic/slither-action@v0.4.0
+        with:
+          target: blockchain/
+          slither-args: --filter-paths "node_modules|contracts/test" --exclude timestamp
+          fail-on: medium
+
+  backend:
+    name: Backend (integration tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            blockchain/package-lock.json
+      # The indexer tests start a real Hardhat chain from ../blockchain
+      - run: npm ci && npx hardhat compile
+        working-directory: blockchain
+      - run: npm ci
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: backend
+
+  frontend:
+    name: Frontend (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_CHAIN_ID: "84532"
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    needs: [contracts, backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile tools build

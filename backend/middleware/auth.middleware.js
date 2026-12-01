@@ -1,15 +1,21 @@
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { verifyToken } from "../utils/jwt.js";
+import { unauthorized } from "../utils/errors.js";
 
 export const protect = async (req, res, next) => {
-  const token = req.headers.authorization?.split(" ")[1];
-  if (!token) return res.status(401).json({ message: "Not authorized" });
+  const [scheme, token] = (req.headers.authorization || "").split(" ");
+  if (scheme !== "Bearer" || !token) throw unauthorized();
 
+  let payload;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = await User.findById(decoded.id);
-    next();
+    payload = verifyToken(token, req.app.locals.env);
   } catch {
-    res.status(401).json({ message: "Invalid token" });
+    throw unauthorized("Invalid or expired token");
   }
+
+  const user = await User.findById(payload.sub).select("+tokenVersion");
+  // Deleted users and tokens revoked via "log out everywhere" are rejected.
+  if (!user || user.tokenVersion !== payload.tv) throw unauthorized("Invalid or expired token");
+  req.user = user;
+  next();
 };

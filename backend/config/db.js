@@ -1,13 +1,10 @@
 import mongoose from "mongoose";
 
-const connectDB = async () => {
-  try {
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("✅ MongoDB connected");
-  } catch (error) {
-    console.error("❌ MongoDB error", error.message);
-    process.exit(1);
-  }
-};
+// Treat any `$`-prefixed keys coming from user input as literal values, not query operators.
+mongoose.set("sanitizeFilter", true);
+mongoose.set("strictQuery", true);
 
-export default connectDB;
+export default async function connectDB(uri) {
+  await mongoose.connect(uri);
+  console.log("✅ MongoDB connected");
+}
